@@ -7,6 +7,10 @@ drag-adjustable in edit mode** and saved between runs. The PC side is a small
 Python receiver that turns the phone's UDP packets into a real virtual gamepad
 the OS/games see as hardware.
 
+The app also has a separate **Bluetooth mouse** mode (API 28+) that turns the
+phone into a real Bluetooth HID mouse — no PC receiver needed, it pairs
+directly with any Bluetooth host. See "Bluetooth mouse mode" below.
+
 Status (Phase 1): Android app builds and lints clean; the wire protocol and the
 receiver's decode path are tested with a synthetic packet sender. The Linux
 virtual-pad output, the Windows backend, and on-phone multitouch still need
@@ -54,6 +58,58 @@ Tap **Edit layout** → drag any control to move it, drag-then-release selects i
 and the bottom panel's slider resizes it. **Done** returns to play mode,
 **Reset** restores defaults. Layouts persist across app restarts
 (normalized positions, so they survive rotation/resolution changes).
+
+## Bluetooth mouse mode
+
+From the main screen, tap **Bluetooth mouse** instead of connecting to a
+receiver. This is a fully separate flow from the WiFi gamepad — it talks
+directly to Android's `BluetoothHidDevice` API (requires Android 9 / API 28+)
+and needs no PC-side software at all; the phone registers itself as a real
+Bluetooth mouse peripheral.
+
+- **First run**: grant the Bluetooth permission prompt (API 31+ needs
+  `BLUETOOTH_CONNECT`/`BLUETOOTH_ADVERTISE` at runtime). If the phone's
+  Bluetooth chipset doesn't support the HID Device profile, the app says so
+  instead of crashing.
+- **Pairing**: on the host (PC/console/TV), open Bluetooth settings → "Add
+  device" and pick "PhonePad Mouse". If the host doesn't see it, use the
+  in-app **Make this phone discoverable** button. Previously paired hosts
+  show up as quick-reconnect buttons.
+- **Trackpad mode** (default): one-finger drag moves the cursor (with an
+  acceleration curve — fast flicks move further than slow drags), one-finger
+  tap = left click, two-finger tap = right click, two-finger drag = scroll
+  wheel. On-screen Left/Right buttons are also available for click-and-drag.
+  A **Sensitivity** slider is persisted across runs.
+- **Air mouse mode**: tap **Switch to air mouse** to steer the cursor by
+  pointing the phone like a laser pointer, using the gyroscope (yaw/pitch)
+  with accelerometer/gravity correction so the mapping stays sane regardless
+  of how the phone is held, plus smoothing and a deadzone against hand
+  tremor. Hold the **Hold to freeze** button to stop tracking temporarily
+  (e.g. to reposition your hand), tap **Recenter** to clear drift.
+
+New files, kept separate from the gamepad code:
+`HidMouseController.kt` (HID registration/report descriptor/connection
+state), `AirMouseSensor.kt` (gyro+accel fusion), `BtMouseScreen.kt`
+(Compose UI: permission gate, pairing, trackpad, air mouse).
+
+### Manual test steps (needs a real phone + a real Bluetooth host)
+
+1. Install the APK on a phone running Android 9+.
+2. Tap **Bluetooth mouse**, grant the permission prompt.
+3. On a laptop/desktop, pair with "PhonePad Mouse" from its Bluetooth
+   settings (use **Make this phone discoverable** if it isn't listed).
+4. Verify the status pill shows "Connected → …" once paired.
+5. Trackpad: drag to move the cursor, tap to left-click, two-finger tap to
+   right-click, two-finger drag to scroll; try the on-screen Left/Right
+   buttons too; adjust the sensitivity slider and confirm it persists after
+   closing/reopening the mode.
+6. Tap **Switch to air mouse**, point the phone at the screen and move it to
+   steer the cursor; hold **Hold to freeze** and confirm the cursor stops;
+   release and confirm it resumes; tap **Recenter** after drifting.
+7. Back out and re-enter Bluetooth mouse mode with the host still paired —
+   it should offer a one-tap reconnect instead of needing to re-pair.
+8. Confirm the WiFi gamepad flow (Connect / offline demo) still works
+   unchanged.
 
 ## Quick start — Windows PC (backend written, needs first real test)
 
@@ -104,9 +160,12 @@ centres the pad (watchdog) so sticks can't stick when the phone drops off WiFi.
 
 ```
 app/src/main/java/com/phonepad/app/
-  MainActivity.kt     connect screen + controller UI (Compose, multitouch, edit mode)
-  PadProtocol.kt      packet encode, button bits, UDP sender, live pad state
-  LayoutStore.kt      control definitions/defaults + saved-layout persistence
+  MainActivity.kt         connect screen + controller UI (Compose, multitouch, edit mode)
+  PadProtocol.kt          packet encode, button bits, UDP sender, live pad state
+  LayoutStore.kt          control definitions/defaults + saved-layout persistence
+  BtMouseScreen.kt        Bluetooth mouse UI: permission gate, pairing, trackpad, air mouse
+  HidMouseController.kt   BluetoothHidDevice registration, report descriptor, connection state
+  AirMouseSensor.kt       gyroscope + accelerometer fusion for air-mouse cursor control
 receiver/
   phonepad_receiver.py  linux (uinput) / windows (vgamepad) / debug backends
   test_sender.py        synthetic packet generator for receiver testing
@@ -127,6 +186,10 @@ PhonePad-debug.apk    prebuilt APK (copy of the gradle output, for sideloading)
 - Triggers are digital while held (0 → 255 instantly); analog ramp is a
   small follow-up. L3/R3 are separate small buttons, not stick presses.
 - Sticks have fixed bases (no floating origin), Xbox layout only.
-- Not yet: Bluetooth (SPP into the same receiver is the planned route), USB,
-  mDNS/QR auto-discovery (manual IP for now), gyro steering, keyboard/mouse
-  mode, DS4/Wii/GameCube layouts, multiple layout profiles.
+- Bluetooth mouse mode is implemented (`BluetoothHidDevice`, trackpad + air
+  mouse) but **not yet runtime-tested on real hardware** — needs a real
+  phone with Bluetooth and a real host to pair with; see the manual test
+  steps above.
+- Not yet: Bluetooth gamepad (SPP into the same receiver is the planned
+  route for the WiFi gamepad), USB, mDNS/QR auto-discovery (manual IP for
+  now), DS4/Wii/GameCube layouts, multiple layout profiles.

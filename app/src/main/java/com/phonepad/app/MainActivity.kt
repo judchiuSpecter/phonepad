@@ -79,8 +79,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-private val Accent = Color(0xFF26A69A)
-private val BgBrush = Brush.linearGradient(
+internal val Accent = Color(0xFF26A69A)
+internal val BgBrush = Brush.linearGradient(
     listOf(Color(0xFF0F172A), Color(0xFF1E293B), Color(0xFF0B1220))
 )
 
@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { CONNECT, CONTROLLER }
+private enum class Screen { CONNECT, CONTROLLER, BT_MOUSE }
 
 @Composable
 private fun PhonePadApp() {
@@ -149,7 +149,10 @@ private fun PhonePadApp() {
                 pad.resetAll()
                 screen = Screen.CONTROLLER
             },
+            onBtMouse = { screen = Screen.BT_MOUSE },
         )
+    } else if (screen == Screen.BT_MOUSE) {
+        BtMouseScreen(onBack = { screen = Screen.CONNECT })
     } else {
         ControllerScreen(
             placed = placed,
@@ -175,6 +178,7 @@ private fun ConnectScreen(
     error: String?,
     onConnect: () -> Unit,
     onOffline: () -> Unit,
+    onBtMouse: () -> Unit,
 ) {
     Box(
         Modifier.fillMaxSize().background(BgBrush),
@@ -225,6 +229,16 @@ private fun ConnectScreen(
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onOffline, modifier = Modifier.width(360.dp).height(44.dp)) {
                 Text("Open controller only (offline demo)")
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "— or —",
+                fontSize = 12.sp,
+                color = Color.White.copy(alpha = 0.4f),
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onBtMouse, modifier = Modifier.width(360.dp).height(50.dp)) {
+                Text("Bluetooth mouse")
             }
             Spacer(Modifier.height(14.dp))
             Text(
