@@ -130,9 +130,9 @@ class HidMouseController(private val context: Context) {
     private fun registerApp() {
         val hid = hidDevice ?: return
         val sdp = BluetoothHidDeviceAppSdpSettings(
-            "PhonePad Mouse",
-            "Bluetooth mouse from PhonePad",
-            "PhonePad",
+            "Mousey Mouse",
+            "Bluetooth mouse from Mousey",
+            "Mousey",
             BluetoothHidDevice.SUBCLASS1_MOUSE,
             REPORT_DESCRIPTOR,
         )

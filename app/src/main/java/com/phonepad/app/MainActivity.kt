@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent)) {
-                PhonePadApp()
+                MouseyApp()
             }
         }
     }
@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
 private enum class Screen { CONNECT, CONTROLLER, BT_MOUSE }
 
 @Composable
-private fun PhonePadApp() {
+private fun MouseyApp() {
     val context = LocalContext.current
     val prefs = remember {
         context.getSharedPreferences("phonepad_prefs", Context.MODE_PRIVATE)
@@ -192,7 +192,7 @@ private fun ConnectScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Text("PhonePad", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("Mousey", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Spacer(Modifier.height(4.dp))
             Text(
                 "Turn this phone into an Xbox-style gamepad over WiFi",

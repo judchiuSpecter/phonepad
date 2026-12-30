@@ -1,4 +1,6 @@
-# PhonePad
+# Mousey
+
+(formerly PhonePad)
 
 A basic zController-style app: turn an Android phone into a virtual Xbox gamepad
 for a PC over WiFi. The phone shows an on-screen controller (sticks, ABXY,
@@ -41,9 +43,9 @@ No driver install needed — games/Steam see a normal Xbox-style pad via
 
 ### 3. Install and connect the phone
 
-- Sideload `PhonePad-debug.apk` (repo root copy) — allow "install unknown apps"
+- Sideload `Mousey-debug.apk` (repo root copy) — allow "install unknown apps"
   for your file manager/browser, or with USB debugging on:
-  `adb install -r PhonePad-debug.apk`
+  `adb install -r Mousey-debug.apk`
 - Phone and PC on the **same WiFi** (not guest network).
 - In the app: enter the PC IP from step 2, port `48900`, tap **Connect**.
 - The bottom-left readout on the controller screen shows live stick/button
@@ -72,7 +74,7 @@ Bluetooth mouse peripheral.
   Bluetooth chipset doesn't support the HID Device profile, the app says so
   instead of crashing.
 - **Pairing**: on the host (PC/console/TV), open Bluetooth settings → "Add
-  device" and pick "PhonePad Mouse". If the host doesn't see it, use the
+  device" and pick "Mousey Mouse". If the host doesn't see it, use the
   in-app **Make this phone discoverable** button. Previously paired hosts
   show up as quick-reconnect buttons.
 - **Trackpad mode** (default): one-finger drag moves the cursor (with an
@@ -96,7 +98,7 @@ state), `AirMouseSensor.kt` (gyro+accel fusion), `BtMouseScreen.kt`
 
 1. Install the APK on a phone running Android 9+.
 2. Tap **Bluetooth mouse**, grant the permission prompt.
-3. On a laptop/desktop, pair with "PhonePad Mouse" from its Bluetooth
+3. On a laptop/desktop, pair with "Mousey Mouse" from its Bluetooth
    settings (use **Make this phone discoverable** if it isn't listed).
 4. Verify the status pill shows "Connected → …" once paired.
 5. Trackpad: drag to move the cursor, tap to left-click, two-finger tap to
@@ -170,7 +172,7 @@ receiver/
   phonepad_receiver.py  linux (uinput) / windows (vgamepad) / debug backends
   test_sender.py        synthetic packet generator for receiver testing
   99-phonepad-uinput.rules
-PhonePad-debug.apk    prebuilt APK (copy of the gradle output, for sideloading)
+Mousey-debug.apk      prebuilt APK (copy of the gradle output, for sideloading)
 ```
 
 ## Known limitations / next steps

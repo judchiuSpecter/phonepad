@@ -151,7 +151,7 @@ private fun PermissionScreen(deniedOnce: Boolean, onRequest: () -> Unit, onBack:
             Text("Bluetooth permission needed", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Spacer(Modifier.height(10.dp))
             Text(
-                "PhonePad needs the Nearby devices permission to register itself as a " +
+                "Mousey needs the Nearby devices permission to register itself as a " +
                     "Bluetooth mouse and connect to your PC/console.",
                 fontSize = 14.sp,
                 color = Color.White.copy(alpha = 0.75f),
@@ -159,7 +159,7 @@ private fun PermissionScreen(deniedOnce: Boolean, onRequest: () -> Unit, onBack:
             if (deniedOnce) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Permission was denied. You may need to grant it from Settings → Apps → PhonePad → Permissions.",
+                    "Permission was denied. You may need to grant it from Settings → Apps → Mousey → Permissions.",
                     fontSize = 13.sp,
                     color = Color(0xFFEF9A9A),
                 )
@@ -278,7 +278,7 @@ private fun PairingScreen(controller: HidMouseController, onBack: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             Text(
                 "1. Open Bluetooth settings on the host and \"Add device\".\n" +
-                    "2. The host should see this phone as \"PhonePad Mouse\" — select it to pair.\n" +
+                    "2. The host should see this phone as \"Mousey Mouse\" — select it to pair.\n" +
                     "3. If this phone isn't visible, open Android Settings → " +
                     "Connected devices → Bluetooth and make this phone discoverable.\n" +
                     "4. Already paired before? Tap a saved device below to reconnect.",
