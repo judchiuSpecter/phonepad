@@ -1,7 +1,23 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Shared release signing: lives outside the repo (never committed) at
+// ~/signing/keystore.properties + ~/signing/judchiu-release.jks so every
+// station (and every build type) produces an identically signed APK.
+// Fresh clones without that file fall back to the stock debug keystore.
+val sharedSigningDir = File(System.getProperty("user.home"), "signing")
+val keystorePropertiesFile = File(sharedSigningDir, "keystore.properties")
+val hasSharedSigning = keystorePropertiesFile.exists()
+val keystoreProperties = Properties().apply {
+    if (hasSharedSigning) {
+        FileInputStream(keystorePropertiesFile).use { load(it) }
+    }
 }
 
 android {
@@ -18,13 +34,34 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasSharedSigning) {
+            create("shared") {
+                storeFile = File(sharedSigningDir, "judchiu-release.jks")
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (hasSharedSigning) {
+                signingConfig = signingConfigs.getByName("shared")
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = if (hasSharedSigning) {
+                signingConfigs.getByName("shared")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
     compileOptions {
