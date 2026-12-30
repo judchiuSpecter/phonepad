@@ -1,0 +1,4 @@
+# Linux receiver (virtual pad via /dev/uinput):
+evdev>=1.6
+# Windows receiver (virtual Xbox pad via ViGEmBus) -- install on the Windows PC instead/additionally:
+# vgamepad

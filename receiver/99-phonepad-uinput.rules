@@ -1,0 +1,4 @@
+# PhonePad (Linux): allow members of the "input" group to create uinput devices.
+# Install:  sudo cp 99-phonepad-uinput.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+# (and make sure your user is in the input group: sudo usermod -aG input $USER, then re-login)
+KERNEL=="uinput", SUBSYSTEM=="input", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput"
