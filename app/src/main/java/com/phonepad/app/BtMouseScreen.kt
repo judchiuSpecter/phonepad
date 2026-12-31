@@ -27,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,6 +57,8 @@ private enum class MouseMode { TRACKPAD, AIR }
 
 private const val MOUSE_PREFS = "phonepad_mouse_prefs"
 private const val KEY_SENSITIVITY = "sensitivity"
+private const val KEY_INVERT_X = "invert_x"
+private const val KEY_INVERT_Y = "invert_y"
 
 /**
  * Entry screen for Bluetooth mouse mode. Handles the API-level gate, runtime
@@ -178,17 +181,31 @@ private fun MouseControlScreen(controller: HidMouseController, onBack: () -> Uni
     val prefs = remember { context.getSharedPreferences(MOUSE_PREFS, Context.MODE_PRIVATE) }
     var mode by remember { mutableStateOf(MouseMode.TRACKPAD) }
     var sensitivity by remember { mutableFloatStateOf(prefs.getFloat(KEY_SENSITIVITY, 1f)) }
+    // Defaults match the corrected sign mapping in AirMouseSensor; flipping either
+    // toggle re-inverts that axis, for recalibrating per host if needed.
+    var invertX by remember { mutableStateOf(prefs.getBoolean(KEY_INVERT_X, true)) }
+    var invertY by remember { mutableStateOf(prefs.getBoolean(KEY_INVERT_Y, true)) }
 
     fun saveSensitivity(v: Float) {
         sensitivity = v
         prefs.edit().putFloat(KEY_SENSITIVITY, v).apply()
     }
 
+    fun saveInvertX(v: Boolean) {
+        invertX = v
+        prefs.edit().putBoolean(KEY_INVERT_X, v).apply()
+    }
+
+    fun saveInvertY(v: Boolean) {
+        invertY = v
+        prefs.edit().putBoolean(KEY_INVERT_Y, v).apply()
+    }
+
     Box(Modifier.fillMaxSize().background(BgBrush)) {
         when {
             controller.connectedDevice == null -> PairingScreen(controller, onBack)
             mode == MouseMode.TRACKPAD -> TrackpadSurface(controller, sensitivity)
-            else -> AirMouseSurface(controller, sensitivity)
+            else -> AirMouseSurface(controller, sensitivity, invertX, invertY)
         }
 
         // --- Top bar: status + mode toggle + back, shown over either surface ---
@@ -243,6 +260,32 @@ private fun MouseControlScreen(controller: HidMouseController, onBack: () -> Uni
                         color = Color.White.copy(alpha = 0.8f),
                         fontSize = 12.sp,
                     )
+                }
+            }
+        }
+
+        // --- Air mouse calibration: invert toggles, persisted per host ---
+        if (controller.connectedDevice != null && mode == MouseMode.AIR) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Invert X", color = Color.White, fontSize = 12.sp)
+                        Spacer(Modifier.width(6.dp))
+                        Switch(checked = invertX, onCheckedChange = { saveInvertX(it) })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Invert Y", color = Color.White, fontSize = 12.sp)
+                        Spacer(Modifier.width(6.dp))
+                        Switch(checked = invertY, onCheckedChange = { saveInvertY(it) })
+                    }
                 }
             }
         }
@@ -449,7 +492,7 @@ private fun accelerate(dx: Float, dy: Float, sensitivity: Float): Pair<Int, Int>
 }
 
 @Composable
-private fun AirMouseSurface(controller: HidMouseController, sensitivity: Float) {
+private fun AirMouseSurface(controller: HidMouseController, sensitivity: Float, invertX: Boolean, invertY: Boolean) {
     val controllerState = rememberUpdatedState(controller)
     var frozen by remember { mutableStateOf(false) }
     var available by remember { mutableStateOf(true) }
@@ -468,6 +511,8 @@ private fun AirMouseSurface(controller: HidMouseController, sensitivity: Float) 
 
     sensor.sensitivity = sensitivity
     sensor.frozen = frozen
+    sensor.invertX = invertX
+    sensor.invertY = invertY
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (!available) {

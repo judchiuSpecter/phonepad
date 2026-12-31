@@ -29,6 +29,15 @@ class AirMouseSensor(
     var sensitivity: Float = 1f
     var frozen: Boolean = false
 
+    /**
+     * Sign correction for each axis. Defaults reflect the "corrected" mapping
+     * verified in portrait orientation (moving the phone right moves the
+     * cursor right, tilting up moves the cursor up). Exposed so the BT mouse
+     * screen can offer per-host Invert X / Invert Y toggles for calibration.
+     */
+    var invertX: Boolean = true
+    var invertY: Boolean = true
+
     /** True once both sensors resolved at [start] time; false means air mouse can't run on this phone. */
     var available: Boolean = false
         private set
@@ -92,8 +101,15 @@ class AirMouseSensor(
         val pitchRate = rate[0]
         val rollRate = rate[1]
 
-        val rawDx = (yawRate * uprightWeight + rollRate * verticalWeight) * dt
-        val rawDy = (pitchRate) * dt
+        var rawDx = (yawRate * uprightWeight + rollRate * verticalWeight) * dt
+        var rawDy = (pitchRate) * dt
+
+        // Sign correction: raw sensor mapping was found to be backwards on
+        // both axes in portrait orientation, so the corrected default flips
+        // both; invertX/invertY let the BT mouse screen flip either back per
+        // host for calibration.
+        if (invertX) rawDx = -rawDx
+        if (invertY) rawDy = -rawDy
 
         val scale = 700f * sensitivity
         var targetDx = rawDx * scale
