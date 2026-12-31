@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,8 +74,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
@@ -309,18 +312,24 @@ private fun ControllerScreen(
         var sender: UdpPadSender? = null
         try {
             linkStatus = "Connecting to $host:$port…"
-            sender = withContext(Dispatchers.IO) { UdpPadSender(host, port) }
-            linkStatus = "Connected → $host:$port"
+            sender = withContext(Dispatchers.IO) { UdpPadSender(context, host, port) }
             val s = sender
-            withContext(Dispatchers.IO) {
-                while (isActive) {
-                    s.send(pad.snapshot())
-                    delay(16) // ~60 Hz heartbeat / state stream
+            coroutineScope {
+                // Mirror the sender's live status (connecting/connected/retrying) into the readout.
+                launch { snapshotFlow { s.status }.collect { linkStatus = it } }
+                withContext(Dispatchers.IO) {
+                    while (isActive) {
+                        s.send(pad.snapshot())
+                        delay(16) // ~60 Hz heartbeat / state stream
+                    }
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // Should be rare: UdpPadSender already retries/backs off internally and surfaces
+            // failures via its own `status`. This is a last-resort guard so the loop can't
+            // silently die without the UI reflecting it.
             linkStatus = "Error: ${e.message}"
         } finally {
             sender?.close()
@@ -403,7 +412,11 @@ private fun ControllerScreen(
                 Surface(color = Color.Black.copy(alpha = 0.45f), shape = RoundedCornerShape(50)) {
                     Text(
                         linkStatus,
-                        color = if (linkStatus.startsWith("Error")) Color(0xFFEF9A9A) else Color.White.copy(alpha = 0.85f),
+                        color = when {
+                            linkStatus.startsWith("Error") -> Color(0xFFEF9A9A)
+                            linkStatus.startsWith("Reconnecting") -> Color(0xFFFFCC80)
+                            else -> Color.White.copy(alpha = 0.85f)
+                        },
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     )

@@ -1,12 +1,21 @@
 package com.phonepad.app
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.SocketException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
@@ -92,12 +101,94 @@ class PadStateHolder {
     fun snapshot() = PadPacket(lx, ly, rx, ry, lt, rt, buttons)
 }
 
-class UdpPadSender(host: String, private val port: Int) {
-    private val socket = DatagramSocket()
+/**
+ * Sends [PadPacket]s over UDP to the receiver.
+ *
+ * Resilient against transient `sendto failed: EPERM` errors, which on Android are usually
+ * caused by the socket having been created on (or implicitly bound to) a network that has
+ * since gone away — e.g. a WiFi roam/AP switch, the OS tearing down the previous WiFi network
+ * once VPN/another network becomes "active", or a firewall/VPN app installing routing rules
+ * that reject traffic from sockets bound to the old interface. The fix is to never let a single
+ * dead socket wedge the whole session: failures are caught, the socket is recreated and
+ * re-bound to the currently active WiFi network (falling back to default routing if that isn't
+ * available), and retries happen on an exponential-ish backoff instead of busy-looping or
+ * crashing the sender coroutine. [status] exposes human-readable state for the UI readout.
+ */
+class UdpPadSender(context: Context, host: String, private val port: Int) {
+    private val appContext = context.applicationContext
     private val address: InetAddress = InetAddress.getByName(host)
+    private val connectivityManager =
+        appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private var seq = 0
 
+    private var socket: DatagramSocket? = null
+    @Volatile private var activeWifiNetwork: Network? = null
+    @Volatile private var forceRebind = true
+    private var nextAttemptAtMs = 0L
+    private var backoffMs = INITIAL_BACKOFF_MS
+    private var consecutiveFailures = 0
+
+    /** Human-readable connection state for the UI; updated from the send loop's thread. */
+    var status by mutableStateOf("Connecting to ${host}:$port…")
+        private set
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            activeWifiNetwork = network
+            forceRebind = true // bind the next socket to the (new) WiFi network
+        }
+
+        override fun onLost(network: Network) {
+            if (activeWifiNetwork == network) {
+                activeWifiNetwork = null
+                forceRebind = true // current socket may now be bound to a dead interface
+            }
+        }
+    }
+
+    init {
+        try {
+            val request = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            connectivityManager?.requestNetwork(request, networkCallback)
+        } catch (e: Exception) {
+            // No ACCESS_WIFI_STATE / old platform / no WiFi hardware: fall back to default routing.
+            Log.w(TAG, "Could not request WiFi network updates, using default route: ${e.message}")
+        }
+    }
+
     fun send(pad: PadPacket) {
+        val now = SystemClock.elapsedRealtime()
+        if (now < nextAttemptAtMs) return // backing off after a recent failure; skip this tick
+
+        val activeSocket = ensureSocket()
+        if (activeSocket == null) {
+            scheduleRetry()
+            return
+        }
+
+        val bytes = encode(pad)
+        try {
+            activeSocket.send(DatagramPacket(bytes, bytes.size, address, port))
+            onSendSuccess()
+        } catch (e: SocketException) {
+            onSendFailure(e)
+        } catch (e: IOException) {
+            onSendFailure(e)
+        }
+    }
+
+    fun close() {
+        try {
+            connectivityManager?.unregisterNetworkCallback(networkCallback)
+        } catch (_: Exception) { }
+        try { socket?.close() } catch (_: Exception) { }
+        socket = null
+    }
+
+    private fun encode(pad: PadPacket): ByteArray {
         val buf = ByteBuffer.allocate(PACKET_SIZE).order(ByteOrder.LITTLE_ENDIAN)
         buf.put('P'.code.toByte())
         buf.put('P'.code.toByte())
@@ -111,12 +202,67 @@ class UdpPadSender(host: String, private val port: Int) {
         buf.put(pad.lt.coerceIn(0, 255).toByte())
         buf.put(pad.rt.coerceIn(0, 255).toByte())
         buf.putShort(pad.buttons.toShort())
-        val bytes = buf.array()
-        socket.send(DatagramPacket(bytes, bytes.size, address, port))
+        return buf.array()
     }
 
-    fun close() {
-        try { socket.close() } catch (_: Exception) { }
+    /** Returns the current socket, (re)creating and (re)binding it to WiFi if needed. */
+    private fun ensureSocket(): DatagramSocket? {
+        val existing = socket
+        if (existing != null && !forceRebind) return existing
+        return recreateSocket()
+    }
+
+    private fun recreateSocket(): DatagramSocket? {
+        try { socket?.close() } catch (_: Exception) { }
+        socket = null
+        return try {
+            val newSocket = DatagramSocket()
+            bindToActiveNetwork(newSocket)
+            socket = newSocket
+            forceRebind = false
+            newSocket
+        } catch (e: IOException) {
+            Log.e(TAG, "Failed to create DatagramSocket: ${e.message}", e)
+            null
+        }
+    }
+
+    /** Binds to the active WiFi network via ConnectivityManager when possible, else leaves the
+     *  socket on the OS default route (still correct, just not protected against roam races). */
+    private fun bindToActiveNetwork(s: DatagramSocket) {
+        val cm = connectivityManager ?: return
+        val net = activeWifiNetwork ?: cm.activeNetwork ?: return
+        try {
+            net.bindSocket(s)
+        } catch (e: IOException) {
+            Log.w(TAG, "bindSocket to active network failed, using default route: ${e.message}")
+        }
+    }
+
+    private fun onSendSuccess() {
+        consecutiveFailures = 0
+        backoffMs = INITIAL_BACKOFF_MS
+        nextAttemptAtMs = 0L
+        val connected = "Connected → ${address.hostAddress}:$port"
+        if (status != connected) status = connected
+    }
+
+    private fun onSendFailure(e: Exception) {
+        consecutiveFailures++
+        forceRebind = true // socket may be bound to a now-dead network; recreate next attempt
+        val reason = e.message ?: e.javaClass.simpleName
+        Log.w(TAG, "UDP send failed (attempt #$consecutiveFailures): $reason", e)
+        status = if (consecutiveFailures == 1) {
+            "Reconnecting… ($reason)"
+        } else {
+            "Reconnecting… ($reason, retry #$consecutiveFailures)"
+        }
+        scheduleRetry()
+    }
+
+    private fun scheduleRetry() {
+        nextAttemptAtMs = SystemClock.elapsedRealtime() + backoffMs
+        backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
     }
 
     private fun axis(v: Float): Short =
@@ -125,5 +271,8 @@ class UdpPadSender(host: String, private val port: Int) {
     companion object {
         const val PACKET_SIZE = 18
         const val DEFAULT_PORT = 48900
+        private const val TAG = "UdpPadSender"
+        private const val INITIAL_BACKOFF_MS = 100L
+        private const val MAX_BACKOFF_MS = 3000L
     }
 }
