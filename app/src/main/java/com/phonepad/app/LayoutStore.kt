@@ -1,8 +1,10 @@
 package com.phonepad.app
 
 import android.content.Context
+import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 enum class ControlKind { STICK, FACE, DPAD, BUMPER, TRIGGER, SMALL }
 
@@ -62,36 +64,96 @@ object LayoutDefaults {
         controls.map { PlacedControl(it, it.defaultX, it.defaultY, 1f) }
 }
 
-/** Persists placed controls (normalized position + size scale) in SharedPreferences as JSON. */
+/**
+ * Persists placed controls (normalized position + size scale) in SharedPreferences,
+ * and mirrors them to a JSON file so the layout survives an uninstall/reinstall and
+ * can be exported/imported by the user via the Storage Access Framework.
+ */
 object LayoutStore {
     private const val PREFS = "phonepad_layout"
     private const val KEY = "layout_v1"
 
+    /** Current pretty-JSON file format version. Readers also accept the legacy bare array. */
+    private const val FILE_FORMAT_VERSION = 2
+
+    /** Suggested file name for SAF export/import and the app-specific external backup. */
+    const val FILE_NAME = "mousey-layout.json"
+
     fun load(context: Context): List<PlacedControl> {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY, null) ?: return LayoutDefaults.placed()
-        return try {
-            val byId = mutableMapOf<String, PlacedControl>()
-            val arr = JSONArray(raw)
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val id = o.getString("id")
-                val def = LayoutDefaults.controls.firstOrNull { it.id == id } ?: continue
-                byId[id] = PlacedControl(
-                    def = def,
-                    x = o.getDouble("x").toFloat().coerceIn(0f, 1f),
-                    y = o.getDouble("y").toFloat().coerceIn(0f, 1f),
-                    sizeScale = o.getDouble("s").toFloat().coerceIn(0.5f, 2f),
-                )
-            }
-            // Any control missing from the saved layout falls back to its default.
-            LayoutDefaults.controls.map { def -> byId[def.id] ?: PlacedControl(def, def.defaultX, def.defaultY, 1f) }
-        } catch (e: Exception) {
-            LayoutDefaults.placed()
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+        if (!raw.isNullOrBlank()) {
+            parseControls(raw)?.let { return it }
         }
+        // SharedPreferences is empty (e.g. fresh install after the app was previously
+        // uninstalled) but a backup file may still exist in app-specific external storage.
+        readExternalBackup(context)?.let { placed ->
+            // Re-seed SharedPreferences so future loads don't need the file.
+            saveToPrefs(context, placed)
+            return placed
+        }
+        return LayoutDefaults.placed()
     }
 
     fun save(context: Context, placed: List<PlacedControl>) {
+        saveToPrefs(context, placed)
+        // Best-effort mirror to app-specific external storage; failures (e.g. no external
+        // storage mounted) must never break the in-app save flow.
+        try {
+            writeExternalBackup(context, placed)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveToPrefs(context: Context, placed: List<PlacedControl>) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, controlsToJsonArray(placed).toString()).apply()
+    }
+
+    /** App-specific external file, e.g. /Android/data/com.phonepad.app/files/mousey-layout.json. */
+    private fun externalBackupFile(context: Context): File? {
+        val dir = context.getExternalFilesDir(null) ?: return null
+        return File(dir, FILE_NAME)
+    }
+
+    private fun writeExternalBackup(context: Context, placed: List<PlacedControl>) {
+        val file = externalBackupFile(context) ?: return
+        file.writeText(layoutJson(placed))
+    }
+
+    private fun readExternalBackup(context: Context): List<PlacedControl>? {
+        val file = externalBackupFile(context) ?: return null
+        if (!file.exists()) return null
+        return try {
+            parseControls(file.readText())
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Writes the current layout to a user-picked SAF destination (e.g. Downloads, Drive). */
+    fun exportToUri(context: Context, uri: Uri, placed: List<PlacedControl>) {
+        val resolver = context.contentResolver
+        resolver.openOutputStream(uri)?.use { out ->
+            out.write(layoutJson(placed).toByteArray(Charsets.UTF_8))
+        } ?: throw IllegalStateException("Could not open destination for writing")
+    }
+
+    /** Reads a layout from a user-picked SAF source. Returns null if the file is not a valid layout. */
+    fun importFromUri(context: Context, uri: Uri): List<PlacedControl>? {
+        val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            ?: throw IllegalStateException("Could not open file for reading")
+        return parseControls(text)
+    }
+
+    /** Builds human-readable, pretty-printed JSON with a version field. */
+    private fun layoutJson(placed: List<PlacedControl>): String {
+        val root = JSONObject()
+        root.put("version", FILE_FORMAT_VERSION)
+        root.put("controls", controlsToJsonArray(placed))
+        return root.toString(2)
+    }
+
+    private fun controlsToJsonArray(placed: List<PlacedControl>): JSONArray {
         val arr = JSONArray()
         for (p in placed) {
             arr.put(JSONObject().apply {
@@ -101,7 +163,44 @@ object LayoutStore {
                 put("s", p.sizeScale.toDouble())
             })
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, arr.toString()).apply()
+        return arr
+    }
+
+    /**
+     * Accepts either the current `{"version":N,"controls":[...]}` object format or the
+     * legacy bare `layout_v1` JSONArray, so old SharedPreferences values, old exported
+     * files, and new ones all load the same way. Returns null if [raw] isn't a recognizable
+     * layout (callers fall back to defaults or report an import failure).
+     */
+    private fun parseControls(raw: String): List<PlacedControl>? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        return try {
+            val arr = if (trimmed.startsWith("{")) {
+                JSONObject(trimmed).getJSONArray("controls")
+            } else {
+                JSONArray(trimmed)
+            }
+            jsonArrayToPlaced(arr)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun jsonArrayToPlaced(arr: JSONArray): List<PlacedControl> {
+        val byId = mutableMapOf<String, PlacedControl>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val id = o.getString("id")
+            val def = LayoutDefaults.controls.firstOrNull { it.id == id } ?: continue
+            byId[id] = PlacedControl(
+                def = def,
+                x = o.getDouble("x").toFloat().coerceIn(0f, 1f),
+                y = o.getDouble("y").toFloat().coerceIn(0f, 1f),
+                sizeScale = o.getDouble("s").toFloat().coerceIn(0.5f, 2f),
+            )
+        }
+        // Any control missing from the saved layout falls back to its default.
+        return LayoutDefaults.controls.map { def -> byId[def.id] ?: PlacedControl(def, def.defaultX, def.defaultY, 1f) }
     }
 }

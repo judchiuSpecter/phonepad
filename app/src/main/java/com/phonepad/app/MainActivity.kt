@@ -5,8 +5,11 @@ import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -268,6 +271,35 @@ private fun ControllerScreen(
     var linkStatus by remember { mutableStateOf(if (offline) "Offline demo" else "Connecting…") }
     val currentPlaced by rememberUpdatedState(placed)
     val currentOnPlacedChange by rememberUpdatedState(onPlacedChange)
+    val context = LocalContext.current
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            LayoutStore.exportToUri(context, uri, currentPlaced)
+            Toast.makeText(context, "Layout exported", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val imported = LayoutStore.importFromUri(context, uri)
+            if (imported != null) {
+                currentOnPlacedChange(imported)
+                Toast.makeText(context, "Layout imported", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Import failed: not a Mousey layout file", Toast.LENGTH_LONG).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(context, "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
 
     LaunchedEffect(host, port, offline) {
         if (offline) {
@@ -390,6 +422,12 @@ private fun ControllerScreen(
                             onPlacedChange(LayoutDefaults.placed())
                             selectedId.value = null
                         }) { Text("Reset") }
+                        OutlinedButton(onClick = {
+                            exportLauncher.launch(LayoutStore.FILE_NAME)
+                        }) { Text("Export") }
+                        OutlinedButton(onClick = {
+                            importLauncher.launch(arrayOf("application/json"))
+                        }) { Text("Import") }
                         Button(onClick = {
                             pad.resetAll()
                             selectedId.value = null
