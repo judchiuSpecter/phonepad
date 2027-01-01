@@ -421,15 +421,7 @@ private fun ControllerScreen(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     )
                 }
-                if (!editing) {
-                    Button(onClick = {
-                        pad.resetAll()
-                        selectedId.value = null
-                        editing = true
-                    }) {
-                        Text("Edit layout")
-                    }
-                } else {
+                if (editing) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
                             onPlacedChange(LayoutDefaults.placed())
@@ -449,8 +441,22 @@ private fun ControllerScreen(
                     }
                 }
             }
-            TextButton(onClick = onDisconnect, modifier = Modifier.align(Alignment.TopCenter)) {
-                Text("Disconnect", color = Color.White.copy(alpha = 0.85f))
+            Row(
+                Modifier.align(Alignment.TopCenter),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (!editing) {
+                    TextButton(onClick = {
+                        pad.resetAll()
+                        selectedId.value = null
+                        editing = true
+                    }) {
+                        Text("Edit", color = Color.White.copy(alpha = 0.85f))
+                    }
+                }
+                TextButton(onClick = onDisconnect) {
+                    Text("Disconnect", color = Color.White.copy(alpha = 0.85f))
+                }
             }
         }
 

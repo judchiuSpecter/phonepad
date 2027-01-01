@@ -54,10 +54,12 @@ object LayoutDefaults {
         ControlDef("btnRB", "RB", buttonBit = Btn.RB, kind = ControlKind.BUMPER, defaultX = 0.76f, defaultY = 0.20f, sizeDp = 78f),
         ControlDef("btnRT", "RT", kind = ControlKind.TRIGGER, defaultX = 0.90f, defaultY = 0.20f, sizeDp = 78f),
 
-        ControlDef("btnBack", "Back", buttonBit = Btn.BACK, kind = ControlKind.SMALL, defaultX = 0.43f, defaultY = 0.18f, sizeDp = 46f),
-        ControlDef("btnStart", "Start", buttonBit = Btn.START, kind = ControlKind.SMALL, defaultX = 0.57f, defaultY = 0.18f, sizeDp = 46f),
-        ControlDef("btnL3", "L3", buttonBit = Btn.L3, kind = ControlKind.SMALL, defaultX = 0.14f, defaultY = 0.35f, sizeDp = 42f),
-        ControlDef("btnR3", "R3", buttonBit = Btn.R3, kind = ControlKind.SMALL, defaultX = 0.86f, defaultY = 0.90f, sizeDp = 42f),
+        // 48dp matches Android's recommended minimum touch target; the previous
+        // 42-46dp defaults were a common source of missed taps on these controls.
+        ControlDef("btnBack", "Back", buttonBit = Btn.BACK, kind = ControlKind.SMALL, defaultX = 0.43f, defaultY = 0.18f, sizeDp = 48f),
+        ControlDef("btnStart", "Start", buttonBit = Btn.START, kind = ControlKind.SMALL, defaultX = 0.57f, defaultY = 0.18f, sizeDp = 48f),
+        ControlDef("btnL3", "L3", buttonBit = Btn.L3, kind = ControlKind.SMALL, defaultX = 0.14f, defaultY = 0.35f, sizeDp = 48f),
+        ControlDef("btnR3", "R3", buttonBit = Btn.R3, kind = ControlKind.SMALL, defaultX = 0.86f, defaultY = 0.90f, sizeDp = 48f),
     )
 
     fun placed(): List<PlacedControl> =
