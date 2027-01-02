@@ -139,6 +139,26 @@ mise exec -- ./gradlew assembleDebug
 # output: app/build/outputs/apk/debug/app-debug.apk
 ```
 
+### Signing (so builds match what's already installed)
+
+Both debug and release builds use a shared key if present at
+`~/signing/judchiu-release.jks` + `~/signing/keystore.properties`
+(see `app/build.gradle.kts`). Without it, Gradle silently falls back to the
+stock Android debug keystore, which produces a **different signer** than any
+APK built on another station — installing it over an existing install then
+fails with a signature/package conflict (uninstall-then-reinstall is the only
+fix at that point).
+
+On a fresh machine, pull the key first:
+
+```bash
+gh repo clone judchiuSpecter/signing ~/signing
+```
+
+(Private repo; `gh auth login` first if needed.) Re-run the build after
+cloning it — no other changes needed, `build.gradle.kts` picks it up
+automatically when the directory exists.
+
 ## Protocol (v1, 18 bytes, little-endian)
 
 Shared by `PadProtocol.kt` and `phonepad_receiver.py`:
